@@ -1,22 +1,27 @@
-//import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:leg_miserables/databasehelper.dart';
 import 'package:leg_miserables/historyitem.dart';
-import 'package:leg_miserables/main.dart';
 import 'package:leg_miserables/widgets/history_graph.dart';
 
-//void main() async{}
+// Loads the saved history. Passed in so tests can give the page fake data
+// instead of needing a real database.
+typedef HistoryLoader = Future<List<HistoryItem>> Function();
 
-class HistoryPageScreen extends StatefulWidget{
+// Default loader: reads every row from the SQLite database.
+Future<List<HistoryItem>> loadHistoryFromDatabase() async {
+  final historyMaps = await DatabaseHelper.instance.queryAllHistoryItems();
+  return historyMaps.map((map) => HistoryItem.fromMap(map)).toList();
+}
+
+class HistoryPageScreen extends StatefulWidget {
   HistoryPageScreen({
-      super.key,
-      required this.title,
-      //required this.userHistory,
+    super.key,
+    required this.title,
+    this.loadHistory = loadHistoryFromDatabase,
   });
   final String title;
+  final HistoryLoader loadHistory;
   final DateTime today = DateTime.now();
-  //final List<HistoryItem> userHistory;
-  
 
   String get getTodaysDate => ("${today.month}/${today.day}");
 
@@ -24,8 +29,10 @@ class HistoryPageScreen extends StatefulWidget{
   State<HistoryPageScreen> createState() => _HistoryPageScreenState();
 }
 
-class _HistoryPageScreenState extends State<HistoryPageScreen>{
+class _HistoryPageScreenState extends State<HistoryPageScreen> {
   List<HistoryItem> _history = [];
+  bool _isLoading = true;
+  bool _hasError = false;
 
   @override
   void initState() {
@@ -34,51 +41,85 @@ class _HistoryPageScreenState extends State<HistoryPageScreen>{
   }
 
   Future<void> _fetchHistory() async {
-    final historyMaps = await DatabaseHelper.instance.queryAllHistoryItems();
-    setState(() {
-      _history = historyMaps.map((historyMap) => HistoryItem.fromMap(historyMap)).toList();
-    });
+    try {
+      final history = await widget.loadHistory();
+      if (!mounted) return;
+      setState(() {
+        _history = history;
+        _isLoading = false;
+      });
+    } catch (e) {
+      // Show a message instead of leaving the page blank if loading fails.
+      if (!mounted) return;
+      setState(() {
+        _hasError = true;
+        _isLoading = false;
+      });
+    }
   }
-  
-  
+
+  Widget _buildBody() {
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_hasError) {
+      return const Center(
+        key: Key('HistoryError'),
+        child: Text("Couldn't load your history."),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          HistoryGraph(history: _history),
+          const SizedBox(height: 16),
+          const Divider(thickness: 2),
+          // Expanded gives the ListView a bounded height. Without it, a
+          // ListView inside a Column throws a layout error and the page
+          // draws nothing (the original bug).
+          Expanded(
+            child: _history.isEmpty
+                ? const Center(child: Text('No days recorded yet'))
+                : ListView.builder(
+                    key: const Key('HistoryList'),
+                    itemCount: _history.length,
+                    itemBuilder: (context, index) {
+                      final day = _history[index];
+                      return ListTile(
+                        leading: const Icon(Icons.calendar_today_outlined),
+                        title: Text(day.getDate()),
+                        subtitle: Text('${day.getSteps()} steps'),
+                        trailing: day.wasGoalReached()
+                            ? const Icon(Icons.star)
+                            : const Icon(Icons.star_border_outlined),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         title: Text(widget.title),
-        leading: Text(widget.getTodaysDate),
+        // Date moved from `leading` to `actions` (matching the home page)
+        // so the back arrow is still shown.
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Center(child: Text(widget.getTodaysDate)),
+          ),
+        ],
       ),
-      body: Center(
-        child: Column(
-          mainAxisAlignment: .center,
-          children: [
-            HistoryGraph(),
-            ListView.builder(
-              itemCount: _history.length,
-              itemBuilder: (context, index) {
-                return ListTile(
-                  title: Text(_history[index].getDate()),
-                  subtitle: Text(_history[index].getSteps()),
-                  trailing: (_history[index].wasGoalReached())?Icon(Icons.star):Icon(Icons.star_border_outlined),
-                );
-              },
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const MyHomePage(title: 'Leg Miserables'),
-                  ),
-                );
-              },
-              child: const Text('My History'),
-            ),
-          ],
-        ),
-      ),
+      body: _buildBody(),
     );
   }
 }
