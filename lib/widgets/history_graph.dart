@@ -1,67 +1,75 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
-import 'package:leg_miserables/databasehelper.dart';
 import 'package:leg_miserables/historyitem.dart';
 
-class HistoryGraph extends StatefulWidget {
-  const HistoryGraph({super.key});
+// Bar graph of steps per day. It only DISPLAYS the history it's given;
+// HistoryPageScreen loads the data once and passes it in, so the graph and
+// the list always show the same days.
+class HistoryGraph extends StatelessWidget {
+  const HistoryGraph({super.key, required this.history});
 
-  @override
-  State<HistoryGraph> createState() => _HistoryGraphState();
-}
-
-class _HistoryGraphState extends State<HistoryGraph> {
-  List<Map<String, dynamic>> historyMaps = [];
-  List<HistoryItem> history = [];
-  
-   @override
-  void initState() {
-    super.initState();
-    initialize(); 
-  }
-  
-  void initialize() async {
-    historyMaps = await _fetchHistory();
-    history = historyMaps.map((historyMap) => HistoryItem.fromMap(historyMap)).toList();
-  }
-  
-  Future<List<Map<String, dynamic>>> _fetchHistory() async {
-    return await DatabaseHelper.instance.queryAllHistoryItems();
-  }
+  final List<HistoryItem> history;
 
   @override
   Widget build(BuildContext context) {
-    //List<Map<String, dynamic>> historyMaps = await _fetchHistory();
+    final colors = Theme.of(context).colorScheme;
 
+    if (history.isEmpty) {
+      return const SizedBox(
+        height: 200,
+        child: Center(child: Text('No steps recorded yet')),
+      );
+    }
 
-    var chart = BarChart(
+    final chart = BarChart(
       BarChartData(
         barGroups: history.asMap().entries.map((entry) {
-          int index = entry.key;
-          HistoryItem weekData = entry.value;
-
+          final index = entry.key;
+          final day = entry.value;
           return BarChartGroupData(
             x: index,
             barRods: [
-              BarChartRodData(toY: weekData.steps.toDouble(), width: 20),
+              BarChartRodData(
+                toY: day.steps.toDouble(),
+                width: 20,
+                // Days where the goal was reached stand out.
+                color: day.wasGoalReached() ? colors.primary : colors.outline,
+                borderRadius: BorderRadius.circular(4),
+              ),
             ],
           );
         }).toList(),
-      ),
-    );
-
-    var chartWidget = Padding(
-      padding: const EdgeInsets.all(32.0),
-      child: SizedBox(height: 200.0, child: chart),
-    );
-
-    return Scaffold(
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[chartWidget],
+        titlesData: FlTitlesData(
+          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          rightTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          // Show each bar's date (e.g. 12/3) under it.
+          bottomTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 28,
+              getTitlesWidget: (value, meta) {
+                final index = value.toInt();
+                if (index < 0 || index >= history.length) {
+                  return const SizedBox.shrink();
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    history[index].getDate(),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                );
+              },
+            ),
+          ),
         ),
       ),
     );
+
+    // Fixed height so the graph can sit inside the page's Column.
+    // (The old version returned a whole Scaffold here, which can't be
+    // placed inside a Column and kept the page from drawing.)
+    return SizedBox(height: 200, child: chart);
   }
 }
